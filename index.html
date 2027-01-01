@@ -589,10 +589,21 @@ var SND = (function(){
   }
 
   /* 一次性把 14 段音效 fetch + decode 成 AudioBuffer，之后播放零解码开销 */
+  function fetchBuf(url, tries){
+    tries = tries || 0;
+    return fetch(url, {cache:'force-cache'}).then(function(r){
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).catch(function(e){
+      if(tries >= 3) throw e;
+      return new Promise(function(res){ setTimeout(res, 400 * (tries + 1)); })
+        .then(function(){ return fetchBuf(url, tries + 1); });
+    });
+  }
   function loadAll(){
     for(var name in banks){
       (function(b){
-        fetch(b.url).then(function(r){ return r.arrayBuffer(); }).then(function(ab){
+        fetchBuf(b.url).then(function(ab){
           return new Promise(function(res, rej){ ac.decodeAudioData(ab, res, rej); });
         }).then(function(buf){ b.buf = buf; }).catch(function(){ b.buf = null; });
       })(banks[name]);
@@ -4454,5 +4465,7 @@ requestAnimationFrame(loop);
 
 })();
 </script>
+
+
 </body>
 </html>
