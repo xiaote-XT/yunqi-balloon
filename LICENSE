@@ -117,3 +117,30 @@ NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
 DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK OR THE USE
 OR OTHER DEALINGS IN THE WORK.
+
+--------------------------------------------------------------------
+附加条款：署名与来源保留（作者补充，构成本许可的一部分）
+ADDITIONAL TERMS: ATTRIBUTION AND SOURCE RETENTION
+
+4.1 保留原仓库地址。凡复制、分发、再许可、发布修改版或以其它方式使用
+本作品（含本许可所称「Covered Artifact」及其衍生作品）者，必须在下列
+至少一处显眼位置完整保留原始仓库地址：
+    https://github.com/xiaote-XT/yunqi-balloon
+可用位置包括但不限于：项目 README、发行包说明、游戏内「关于」界面、
+致谢页、应用商店或下载页描述。
+
+4.2 保留署名。上述位置同时须保留署名「云间气球 · xiaote-XT」
+（英文作 Cloud Balloon by xiaote-XT），不得删改、缩写或以他人名义替换。
+
+4.3 游戏内「关于」界面中的原创者署名与仓库地址，不得删除、隐藏、置灰
+或以任何方式使其不可见；修改版可以追加自己的署名，但不得覆盖原始署名。
+
+4.4 违反 4.1–4.3 任一条，即视为违反本许可第 1 条（NOTICE, CMI, AND
+FLOW-DOWN），按第 2(e) 条终止授权；非故意违约方在收到书面通知后 30 天
+内恢复署名与仓库地址的，授权随之恢复。
+
+4.5 本条不改变正文其余条款：除「被排除主体」外，商业使用、修改与再
+分发仍被允许，前提是遵守本条。
+
+4.6 若本附加条款与正文冲突，就署名与来源保留事项以本条为准；其余事项
+仍以正文为准。
