@@ -119,6 +119,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK OR THE USE
 OR OTHER DEALINGS IN THE WORK.
 
 --------------------------------------------------------------------
+本文件 = MITNC-1.1 正文（上方全部条款，逐字保留）+ 作者附加条款（下方第 4 条）。
+即「MITNC-1.1 + additional attribution terms」；如需在工具链中区分，
+SPDX 可写作 LicenseRef-MITNC-1.1-xt。
+
 附加条款：署名与来源保留（作者补充，构成本许可的一部分）
 ADDITIONAL TERMS: ATTRIBUTION AND SOURCE RETENTION
 
