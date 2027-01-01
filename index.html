@@ -488,20 +488,20 @@
 <!-- 音频素材：全部真实录音（非合成），由 JS 按需克隆播放 -->
 <audio id="bgmA" src="assets/audio/bgm/sky_loop.mp3" preload="auto"></audio>
 <audio id="bgmB" src="assets/audio/bgm/sky_loop.mp3" preload="auto"></audio>
-<audio data-sfx="ice_tap"       src="assets/audio/sfx/ice_tap.mp3" data-vol="0.80" data-gap="0.02" preload="auto"></audio>
-<audio data-sfx="ice_crack"     src="assets/audio/sfx/ice_crack.mp3" data-vol="0.95" data-gap="0.06" preload="auto"></audio>
-<audio data-sfx="ice_shatter"   src="assets/audio/sfx/ice_shatter.mp3" data-vol="1.00" data-gap="0.05" preload="auto"></audio>
-<audio data-sfx="wood_tap"      src="assets/audio/sfx/wood_tap.mp3" data-vol="0.85" data-gap="0.02" preload="auto"></audio>
-<audio data-sfx="wood_break"    src="assets/audio/sfx/wood_break.mp3" data-vol="1.00" data-gap="0.05" preload="auto"></audio>
-<audio data-sfx="glass_tap"     src="assets/audio/sfx/glass_tap.mp3" data-vol="0.78" data-gap="0.02" preload="auto"></audio>
-<audio data-sfx="glass_shatter" src="assets/audio/sfx/glass_shatter.mp3" data-vol="1.00" data-gap="0.05" preload="auto"></audio>
-<audio data-sfx="paper_tap"     src="assets/audio/sfx/paper_tap.mp3" data-vol="0.70" data-gap="0.02" preload="auto"></audio>
-<audio data-sfx="bird_fly"      src="assets/audio/sfx/bird_fly.mp3" data-vol="0.75" data-gap="0.06" preload="auto"></audio>
-<audio data-sfx="star"          src="assets/audio/sfx/star.mp3" data-vol="0.70" data-gap="0.03" preload="auto"></audio>
-<audio data-sfx="power"         src="assets/audio/sfx/power.mp3" data-vol="0.92" data-gap="0.06" preload="auto"></audio>
-<audio data-sfx="pop"           src="assets/audio/sfx/pop.mp3" data-vol="1.00" data-gap="0.20" preload="auto"></audio>
-<audio data-sfx="bump"          src="assets/audio/sfx/bump.mp3" data-vol="1.00" data-gap="0.10" preload="auto"></audio>
-<audio data-sfx="rope_snap"     src="assets/audio/sfx/rope_snap.mp3" data-vol="0.88" data-gap="0.05" preload="auto"></audio>
+<audio data-sfx="ice_tap"       src="assets/audio/sfx/ice_tap.mp3" data-vol="0.80" data-gap="0.02" preload="none"></audio>
+<audio data-sfx="ice_crack"     src="assets/audio/sfx/ice_crack.mp3" data-vol="0.95" data-gap="0.06" preload="none"></audio>
+<audio data-sfx="ice_shatter"   src="assets/audio/sfx/ice_shatter.mp3" data-vol="1.00" data-gap="0.05" preload="none"></audio>
+<audio data-sfx="wood_tap"      src="assets/audio/sfx/wood_tap.mp3" data-vol="0.85" data-gap="0.02" preload="none"></audio>
+<audio data-sfx="wood_break"    src="assets/audio/sfx/wood_break.mp3" data-vol="1.00" data-gap="0.05" preload="none"></audio>
+<audio data-sfx="glass_tap"     src="assets/audio/sfx/glass_tap.mp3" data-vol="0.78" data-gap="0.02" preload="none"></audio>
+<audio data-sfx="glass_shatter" src="assets/audio/sfx/glass_shatter.mp3" data-vol="1.00" data-gap="0.05" preload="none"></audio>
+<audio data-sfx="paper_tap"     src="assets/audio/sfx/paper_tap.mp3" data-vol="0.70" data-gap="0.02" preload="none"></audio>
+<audio data-sfx="bird_fly"      src="assets/audio/sfx/bird_fly.mp3" data-vol="0.75" data-gap="0.06" preload="none"></audio>
+<audio data-sfx="star"          src="assets/audio/sfx/star.mp3" data-vol="0.70" data-gap="0.03" preload="none"></audio>
+<audio data-sfx="power"         src="assets/audio/sfx/power.mp3" data-vol="0.92" data-gap="0.06" preload="none"></audio>
+<audio data-sfx="pop"           src="assets/audio/sfx/pop.mp3" data-vol="1.00" data-gap="0.20" preload="none"></audio>
+<audio data-sfx="bump"          src="assets/audio/sfx/bump.mp3" data-vol="1.00" data-gap="0.10" preload="none"></audio>
+<audio data-sfx="rope_snap"     src="assets/audio/sfx/rope_snap.mp3" data-vol="0.88" data-gap="0.05" preload="none"></audio>
 
 <script>
 (function(){
@@ -601,13 +601,18 @@ var SND = (function(){
     });
   }
   function loadAll(){
-    for(var name in banks){
-      (function(b){
-        fetchBuf(b.url).then(function(ab){
-          return new Promise(function(res, rej){ ac.decodeAudioData(ab, res, rej); });
-        }).then(function(buf){ b.buf = buf; }).catch(function(){ b.buf = null; });
-      })(banks[name]);
+    /* 14 段音效分 4 路上限拉取：避免同一时刻十几个请求触发 CDN 限流 */
+    var names = [], i = 0, RUN = 4;
+    for(var k in banks) names.push(k);
+    function worker(){
+      if(i >= names.length) return;
+      var b = banks[names[i++]];
+      fetchBuf(b.url).then(function(ab){
+        return new Promise(function(res, rej){ ac.decodeAudioData(ab, res, rej); });
+      }).then(function(buf){ b.buf = buf; }).catch(function(){ b.buf = null; })
+        .then(worker, worker);
     }
+    for(var w = 0; w < RUN && w < names.length; w++) worker();
   }
 
   function paint(){
