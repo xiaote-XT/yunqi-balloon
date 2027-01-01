@@ -109,6 +109,33 @@
   .bsub { flex:none; width:26px; height:26px; border-radius:50%; border:2px solid #1E1E1E; }
   .sfoot { margin-top:10px; font-size:11px; line-height:1.6; color:#1E1E1E; opacity:.45; }
   .smsg { height:16px; padding:0 14px 8px; font-size:11.5px; font-weight:700; color:#FF6A00; }
+  /* 关于 / 资源加载状态 */
+  #meta { position:absolute; left:0; top:0; right:0; bottom:0; display:none; align-items:center;
+          justify-content:center; padding:14px; background:rgba(30,30,30,.55); z-index:34; }
+  #meta.on { display:flex; }
+  #metaBody { padding:0 14px 16px; }
+  .mrow { display:flex; align-items:center; gap:9px; padding:9px 0;
+          border-bottom:1px solid rgba(30,30,30,.09); }
+  .mrow:last-child { border-bottom:none; }
+  .dot { flex:none; width:8px; height:8px; border-radius:50%; background:#CCCCCC; }
+  .dot.ok { background:#FF6A00; }
+  .dot.mid { background:#FFB47C; }
+  .dot.bad { background:#1E1E1E; }
+  .mrow .nm { flex:1; min-width:0; font-size:13px; font-weight:700; }
+  .mrow .fl { display:block; margin-top:2px; font-size:10.5px; font-weight:500; opacity:.5;
+              overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mrow .nm .fl { font-weight:500; }
+  .mrow .sz { flex:none; font-size:11px; opacity:.55; font-variant-numeric:tabular-nums; text-align:right; }
+  .msum { display:flex; gap:10px; flex-wrap:wrap; padding:12px 0 2px; font-size:12px; font-weight:700; }
+  .msum b { color:#FF6A00; }
+  .about-p { margin:10px 0 0; font-size:13px; line-height:1.9; color:#1E1E1E; opacity:.8; text-align:left; }
+  .about-p b { color:#FF6A00; font-weight:800; }
+  .meta-link { color:#FF6A00; font-weight:800; text-decoration:none; word-break:break-all;
+               -webkit-user-select:text; user-select:text; }
+  .minirow { display:flex; gap:8px; margin-top:10px; }
+  .minirow .btn { flex:1; width:auto; margin-top:0; height:44px; font-size:14px; }
+  #meta .btn.mini { height:44px; font-size:14px; margin-top:10px; }
+  #meta .rows { margin:14px 0 0; }
 
 #toast { position:absolute; left:50%; top:98px; transform:translateX(-50%) translateY(-6px);
            padding:9px 16px; background:#FFFFFF; border:1px solid #1E1E1E; border-radius:16px;
@@ -481,6 +508,16 @@
     </div>
   </div>
 
+  <div id="meta">
+    <div class="sheet">
+      <div class="shead">
+        <div class="stitle" id="metaTitle">关于</div>
+        <button class="sclose" id="metaClose" style="margin-left:auto">关闭</button>
+      </div>
+      <div class="sbody" id="metaBody"></div>
+    </div>
+  </div>
+
   <div id="flash"></div>
   <div id="toast"></div>
 </div>
@@ -575,11 +612,14 @@ var SND = (function(){
     var els = document.querySelectorAll('audio[data-sfx]');
     for(var i=0;i<els.length;i++){
       var el = els[i], name = el.getAttribute('data-sfx');
+      var u = el.getAttribute('src');
       banks[name] = {
-        url: el.getAttribute('src'),
+        url: u,
+        file: String(u || '').split('/').pop(),
         vol: parseFloat(el.getAttribute('data-vol') || '0.85'),
         gap: parseFloat(el.getAttribute('data-gap') || '0')*1000,
-        buf: null, last: -1e9, els: null, ei: 0
+        buf: null, last: -1e9, els: null, ei: 0,
+        st: 'idle', bytes: 0, ms: 0, err: '', retries: 0, t0: 0
       };
       el.setAttribute('preload','none');
       el.removeAttribute('src');
@@ -588,31 +628,71 @@ var SND = (function(){
     paint();
   }
 
-  /* 一次性把 14 段音效 fetch + decode 成 AudioBuffer，之后播放零解码开销 */
-  function fetchBuf(url, tries){
+  /* 一次性把 14 段音效 fetch + decode 成 AudioBuffer，之后播放零解码开销。
+     4 路上限并发：避免同时十几个请求被 CDN 限流；失败按 400/800/1200ms 退避重试。 */
+  function fetchBuf(url, tries, onTry){
     tries = tries || 0;
-    return fetch(url, {cache:'force-cache'}).then(function(r){
+    if(onTry) onTry(tries);
+    return fetch(url, { cache: 'force-cache' }).then(function(r){
       if(!r.ok) throw new Error('HTTP ' + r.status);
       return r.arrayBuffer();
     }).catch(function(e){
       if(tries >= 3) throw e;
       return new Promise(function(res){ setTimeout(res, 400 * (tries + 1)); })
-        .then(function(){ return fetchBuf(url, tries + 1); });
+        .then(function(){ return fetchBuf(url, tries + 1, onTry); });
+    });
+  }
+  function loadOne(b){
+    if(b.st === 'ready' || b.st === 'loading') return Promise.resolve();
+    b.st = 'loading'; b.err = ''; b.t0 = now(); b.retries = 0;
+    return fetchBuf(b.url, 0, function(n){ b.retries = n; }).then(function(ab){
+      b.bytes = ab ? ab.byteLength : 0;
+      return new Promise(function(res, rej){ ac.decodeAudioData(ab, res, rej); });
+    }).then(function(buf){
+      b.buf = buf; b.st = 'ready'; b.ms = Math.round(now() - b.t0);
+    }).catch(function(e){
+      b.buf = null; b.st = 'fail'; b.ms = Math.round(now() - b.t0);
+      b.err = (e && e.message) ? e.message : 'decode error';
     });
   }
   function loadAll(){
-    /* 14 段音效分 4 路上限拉取：避免同一时刻十几个请求触发 CDN 限流 */
     var names = [], i = 0, RUN = 4;
     for(var k in banks) names.push(k);
     function worker(){
       if(i >= names.length) return;
-      var b = banks[names[i++]];
-      fetchBuf(b.url).then(function(ab){
-        return new Promise(function(res, rej){ ac.decodeAudioData(ab, res, rej); });
-      }).then(function(buf){ b.buf = buf; }).catch(function(){ b.buf = null; })
-        .then(worker, worker);
+      loadOne(banks[names[i++]]).then(worker, worker);
     }
     for(var w = 0; w < RUN && w < names.length; w++) worker();
+  }
+  function status(){
+    var sfx = [], ok = 0, fail = 0, load = 0, idle = 0;
+    for(var n in banks){
+      var b = banks[n];
+      if(b.st === 'ready') ok++; else if(b.st === 'fail') fail++;
+      else if(b.st === 'loading') load++; else idle++;
+      sfx.push({ name: n, file: b.file, st: b.st, bytes: b.bytes || 0, ms: b.ms || 0,
+                 err: b.err || '', retries: b.retries || 0 });
+    }
+    var bgm = [], bgmReady = 0;
+    for(var k in BURL){
+      var ready = false, dur = 0;
+      for(var i = 0; i < bEls.length; i++){
+        if(bSlot[i] === k && bEls[i] && bEls[i].readyState >= 2){
+          ready = true; dur = bEls[i].duration || 0; break;
+        }
+      }
+      if(ready) bgmReady++;
+      bgm.push({ key: k, file: String(BURL[k] || '').split('/').pop(), ready: ready,
+                 dur: dur, cur: (curKey === k) });
+    }
+    return { sfx: sfx, bgm: bgm, bgmReady: bgmReady, bgmTotal: bgm.length,
+             cnt: { ready: ok, fail: fail, loading: load, idle: idle, total: sfx.length },
+             unlocked: unlocked, acState: ac ? ac.state : 'none', muted: muted };
+  }
+  function retryFailed(){
+    if(!ac) return;
+    for(var n in banks){ if(banks[n].st === 'fail') banks[n].st = 'idle'; }
+    loadAll();
   }
 
   function paint(){
@@ -792,6 +872,8 @@ var SND = (function(){
     play: play,
     unlock: unlock,
     toggle: toggle,
+    status: status,
+    retryFailed: retryFailed,
     level: function(v){ if(!muted) to(v); },
     theme: function(k){ bgmKey(k); },
     pauseAll: pauseAll,
@@ -4231,8 +4313,142 @@ function showMenu(){
     '</div>' +
     '<button class="btn primary" data-act="start">开始上升</button>' +
     '<button class="btn ghost" data-act="shop">气球商店</button>' +
+    '<div class="minirow">' +
+      '<button class="btn ghost" data-act="about">关于</button>' +
+      '<button class="btn ghost" data-act="res">资源状态</button>' +
+    '</div>' +
   '</div>';
 }
+
+/* ============ 关于 / 资源加载状态 ============ */
+var REPO_URL = 'https://github.com/xiaote-XT/yunqi-balloon';
+var VER_NAME = 'v1.1.0';
+var metaEl = document.getElementById('meta');
+var metaTitleEl = document.getElementById('metaTitle');
+var metaBodyEl = document.getElementById('metaBody');
+var metaKind = 'about', metaTimer = 0;
+
+var SFX_LABEL = {
+  ice_tap: '冰块 · 轻击', ice_crack: '冰块 · 裂开', ice_shatter: '冰块 · 碎裂',
+  wood_tap: '木板 · 轻击', wood_break: '木板 · 断裂',
+  glass_tap: '玻璃 · 轻击', glass_shatter: '玻璃 · 碎裂',
+  paper_tap: '纸板 · 轻击', bird_fly: '飞鸟掠过', star: '星星入袋',
+  power: '道具生效', pop: '气球破裂', bump: '撞击', rope_snap: '绳索取断'
+};
+var BGM_LABEL = { cloud: '云间', cn: '中国', jp: '日本', eg: '埃及', no: '北欧' };
+
+function kbSize(n){
+  if(!n) return '—';
+  return n >= 1024 ? (n / 1024).toFixed(n >= 10240 ? 0 : 1) + ' KB' : n + ' B';
+}
+
+function aboutHTML(){
+  return '<div class="msum"><span>云间气球 <b>' + VER_NAME + '</b></span></div>' +
+    '<p class="about-p">气球沿固定轨迹自动上升，手指只做三件事：拖开挡路的悬吊物、连点击碎冰块木箱、点一下收走星星。' +
+    '原生 Canvas 2D 绘制，无框架、无构建、无外部美术素材。</p>' +
+    '<div class="rows">' +
+      '<div><span>开源仓库</span><span><a class="meta-link" href="' + REPO_URL +
+        '" target="_blank" rel="noopener">xiaote-XT/yunqi-balloon</a></span></div>' +
+      '<div><span>开源协议</span><span>MITNC-1.1</span></div>' +
+      '<div><span>协议性质</span><span>Source-Available</span></div>' +
+    '</div>' +
+    '<p class="about-p">本项目以 <b>MITNC-1.1（MIT + No Capture）</b> 授权：除被排除主体外，任何人可免费使用、修改、合并、发布、再许可乃至<b>商业销售</b>；' +
+    '许可同时明确保留文本与数据挖掘权利。它属于 source-available，而非 OSI 认可的开源许可，GitHub 会显示为自定义协议。</p>' +
+    '<p class="about-p">音效与配乐由 AI 生成；开屏字形轮廓抽自 Noto Sans SC（SIL OFL 1.1）。</p>' +
+    '<button class="btn ghost mini" data-act="mcopy">复制仓库地址</button>' +
+    '<button class="btn primary mini" data-act="mres">资源加载状态</button>';
+}
+
+function resHTML(){
+  var s = SND.status(), c = s.cnt, rows = '', brows = '', i, j;
+  for(i = 0; i < s.sfx.length; i++){
+    var r = s.sfx[i];
+    var cls = r.st === 'ready' ? 'ok' : (r.st === 'fail' ? 'bad' : (r.st === 'loading' ? 'mid' : ''));
+    var txt = r.st === 'ready' ? kbSize(r.bytes) + ' · ' + r.ms + 'ms'
+            : r.st === 'fail' ? (r.err || '失败')
+            : r.st === 'loading' ? (r.retries ? '重试 ' + r.retries : '加载中…')
+            : '未开始';
+    rows += '<div class="mrow"><i class="dot ' + cls + '"></i>' +
+            '<div class="nm">' + (SFX_LABEL[r.name] || r.name) +
+            '<span class="fl">' + r.file + '</span></div>' +
+            '<div class="sz">' + txt + '</div></div>';
+  }
+  for(j = 0; j < s.bgm.length; j++){
+    var b = s.bgm[j];
+    brows += '<div class="mrow"><i class="dot ' + (b.ready ? 'ok' : '') + '"></i>' +
+             '<div class="nm">' + (BGM_LABEL[b.key] || b.key) + (b.cur ? ' · 当前' : '') +
+             '<span class="fl">' + b.file + '</span></div>' +
+             '<div class="sz">' + (b.ready ? (b.dur ? Math.round(b.dur) + ' s' : '已载入') : '按需加载') + '</div></div>';
+  }
+  return '<div class="msum">' +
+      '<span>音效 <b>' + c.ready + '/' + c.total + '</b></span>' +
+      '<span>配乐 <b>' + s.bgmReady + '/' + s.bgmTotal + '</b></span>' +
+      (c.fail ? '<span><b>' + c.fail + '</b> 项失败</span>' : '') +
+      (c.loading ? '<span><b>' + c.loading + '</b> 项加载中</span>' : '') +
+      '<span>' + (s.unlocked ? '音频 ' + ({running:'运行中', suspended:'已挂起', closed:'已关闭'}[s.acState] || '未就绪') : '音频未解锁') + '</span>' +
+    '</div>' +
+    '<p class="about-p" style="opacity:.6;margin-top:2px">音效在首次触摸解锁后开始后台拉取与解码，配乐按当前地图主题按需载入。' +
+    '失败项可点下方按钮重试。</p>' +
+    rows +
+    '<div class="msum" style="padding-top:14px"><span>配乐</span></div>' + brows +
+    '<button class="btn ghost mini" data-act="mretry">重试失败项</button>';
+}
+
+function renderMeta(){
+  if(!metaBodyEl) return;
+  metaBodyEl.innerHTML = (metaKind === 'res') ? resHTML() : aboutHTML();
+}
+function refreshRes(){
+  if(!metaBodyEl) return;
+  var sc = metaBodyEl.scrollTop;
+  metaBodyEl.innerHTML = resHTML();
+  metaBodyEl.scrollTop = sc;
+}
+function openMeta(kind){
+  if(!metaEl) return;
+  metaKind = kind;
+  if(metaTitleEl) metaTitleEl.textContent = (kind === 'res') ? '资源加载状态' : '关于';
+  metaEl.classList.add('on');
+  renderMeta();
+  if(metaTimer){ clearInterval(metaTimer); metaTimer = 0; }
+  if(kind === 'res') metaTimer = setInterval(function(){ if(metaKind === 'res') refreshRes(); }, 600);
+}
+function closeMeta(){
+  if(metaTimer){ clearInterval(metaTimer); metaTimer = 0; }
+  if(metaEl) metaEl.classList.remove('on');
+}
+function copyRepo(){
+  var ok = function(){ showToast('仓库地址已复制'); };
+  var fb = function(){
+    try{
+      var t = document.createElement('textarea');
+      t.value = REPO_URL;
+      t.style.position = 'fixed'; t.style.left = '-9999px'; t.style.top = '0';
+      document.body.appendChild(t); t.select();
+      var done = document.execCommand('copy');
+      document.body.removeChild(t);
+      if(done) ok(); else showToast('复制失败，请长按链接复制');
+    }catch(e){ showToast('复制失败，请长按链接复制'); }
+  };
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(REPO_URL).then(ok, fb);
+    } else fb();
+  }catch(e){ fb(); }
+}
+if(metaEl){
+  metaEl.addEventListener('click', function(e){
+    var el = e.target;
+    while(el && el !== metaEl && !(el.getAttribute && el.getAttribute('data-act'))) el = el.parentNode;
+    if(!el || !el.getAttribute) return;
+    var act = el.getAttribute('data-act');
+    if(act === 'mcopy'){ e.stopPropagation(); copyRepo(); }
+    else if(act === 'mres'){ openMeta('res'); }
+    else if(act === 'mretry'){ SND.retryFailed(); showToast('正在重试失败项'); }
+  });
+}
+var metaCloseEl = document.getElementById('metaClose');
+if(metaCloseEl) metaCloseEl.addEventListener('click', function(e){ e.stopPropagation(); closeMeta(); });
 
 /* ============ 主循环 ============ */
 var last = 0, _painted = false;
@@ -4291,6 +4507,8 @@ ov.addEventListener('click', function(e){
   else if(act === 'resume') resumeGame();
   else if(act === 'home') goHome();
   else if(act === 'shop') openShop();
+  else if(act === 'about') openMeta('about');
+  else if(act === 'res') openMeta('res');
 });
 
 if(shopEl){
@@ -4470,7 +4688,5 @@ requestAnimationFrame(loop);
 
 })();
 </script>
-
-
 </body>
 </html>
