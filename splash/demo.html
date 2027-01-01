@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>星特万创 · 描边开屏 Demo</title>
+<link rel="stylesheet" href="splash.css">
+<style>
+  html, body { margin:0; height:100%; background:#1E1E1E; }
+  body { font:14px/1.7 -apple-system, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  #under { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center;
+           justify-content:center; gap:14px; color:rgba(255,255,255,.42); text-align:center; padding:0 24px; }
+  #under b { color:rgba(255,255,255,.72); font-weight:600; letter-spacing:.06em; }
+  #again { margin-top:6px; padding:10px 22px; border-radius:16px; cursor:pointer;
+           border:1px solid rgba(255,255,255,.18); background:transparent;
+           color:#fff; font-size:13px; }
+  #again:active { opacity:.7; }
+</style>
+</head>
+<body>
+
+<div id="under">
+  <b>开屏演示</b>
+  <div>开屏结束后这里就是你的页面。<br>每次打开都要等四个字完整画完、填满才淡出（约 4.2 秒）；点屏幕可跳过（淡出）。</div>
+  <button id="again">再看一次</button>
+</div>
+
+<div id="splash"></div>
+
+<script>window.BF_SPLASH_DEMO = 1;   /* demo：仍用 sessionStorage，方便反复看同一段动画 */</script>
+<script src="splash.js"></script>
+<script>
+  document.getElementById('again').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (window.BFSplash) window.BFSplash.replay();
+  });
+</script>
+</body>
+</html>

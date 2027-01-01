@@ -1,0 +1,18 @@
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# 中间文件 / 调试产物
+__pycache__/
+*.pyc
+node_modules/
+.tmp_qa/
+_old/
+*.log
+
+# 未压缩音频源素材（仓库只保留体积更小的 mp3）
+*.wav
+*.m4a
+*.aiff

@@ -1,0 +1,41 @@
+/* ============================================================
+   星特万创 · 描边开屏样式（BF Splash）
+   配套：splash.js（负责生成字形 DOM 与播放动画）
+   移植：整份粘贴进 <style>，或在 head 里 <link rel="stylesheet" href="splash.css">
+   ============================================================ */
+#splash{
+  --bfs-bg:#1E1E1E;          /* 背景：只允许深灰或纯白两档 */
+  --bfs-fg:#FFFFFF;          /* 字色 */
+  --bfs-accent:#FF6A00;      /* 高亮字颜色（主题橙） */
+  --bfs-size:68px;           /* 单字边长（正方形字框） */
+  --bfs-gap:6px;             /* 字间距 */
+  --bfs-stroke:34;           /* 画线宽度：单位＝字形坐标（字形框 1000×1000）。描边被裁到字形内部，
+                                只有里面的一半可见，所以 34 ≈ 露出 17（60px 字框下约 1px）。
+                                调粗只让线更明显，绝不会把字撑胖 */
+
+  position:fixed; inset:0; z-index:90;
+  background:var(--bfs-bg);
+  display:flex; align-items:center; justify-content:center;
+  opacity:1; will-change:opacity;
+  -webkit-user-select:none; user-select:none; touch-action:none;
+  -webkit-tap-highlight-color:transparent;
+}
+#splash .lock{ display:flex; align-items:center; gap:var(--bfs-gap); }
+
+#splash .g{ display:block; width:var(--bfs-size); height:var(--bfs-size); overflow:visible; }
+#splash .g .o{
+  fill:none;
+  stroke:var(--bfs-fg);
+  stroke-width:var(--bfs-stroke);
+  stroke-linejoin:round;
+  stroke-linecap:round;
+}
+#splash .g .f{ opacity:0; }                    /* 填充层：初态完全不可见 */
+#splash .g .f path{ fill:var(--bfs-fg); }
+#splash .g.now .o{ stroke:var(--bfs-accent); }
+#splash .g.now .f path{ fill:var(--bfs-accent); }
+
+/* 手机：整体缩小一档，描边同步变细（描边随字框缩放，无需另调） */
+@media (max-width:420px){
+  #splash{ --bfs-size:60px; --bfs-gap:5px; }
+}
