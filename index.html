@@ -1001,11 +1001,11 @@ function buildSky(th){
 }
 function skyTable(){ return SKY_T.length ? SKY_T : SKY; }
 
-/* ---- 区域之门：已停用（GATE_ON=false）。
-   现在没有任何手动切区域的入口：右侧轨道已删除，区域固定从「云间」开始。
-   以后每个国家若有了各自的玩法特征，切换就得放到玩法里（进度/条件），不能再白给。 */
-var GATE_ON = false;
-var GATE_GAP = [3000, 4800];    /* 若把 GATE_ON 打开，两道门之间的海拔间隔（米） */
+/* ---- 区域之门：自动刷新，但只有玩家亲手点门才穿越。
+   右侧轨道已删除，所以没有任何"随时自由切换"的入口：主题只在这道门出现时、
+   且由玩家主动点击才改变，不点就从门边飘过去，继续当前天空。 */
+var GATE_ON = true;
+var GATE_GAP = [340, 620];      /* 两道门之间的海拔间隔（米）：按约 13 m/s 折算 25-48 秒一道 */
 var GATE_ACC = { sky:'#7FBBD6', cn:'#C0392B', jp:'#CE4B45', eg:'#C08A22', no:'#43B49C' };
 function addGate(tid, y){
   G.gates.push({ tid:tid, y:y, cx:pathX(y), done:false, ph:rnd(0,6.28) });
@@ -1021,12 +1021,37 @@ function gatePuff(cx, cy, r, col, shade){
     ctx.fillRect(cx - r*1.04, cy + r*0.26, r*2.08, r*0.26);
   }
 }
+function drawGateHint(gt){
+  var sy = gt.y - G.camY;
+  if(gt.done || sy < -200 || sy > LH + 200) return;
+  var cx = gt.cx, bot = sy + 54;
+  var nm = THEMES[gt.tid] ? THEMES[gt.tid].name : '';
+  var ly = bot - 22, hw = 60;
+  ctx.save();
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = '#FFFFFF';
+  roundRect(cx - hw, ly - 14, hw*2, 26, 13);
+  ctx.fill();
+  ctx.strokeStyle = '#1E1E1E';
+  ctx.lineWidth = 1.2;
+  roundRect(cx - hw, ly - 14, hw*2, 26, 13);
+  ctx.stroke();
+  ctx.font = '700 12px system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FF6A00';
+  ctx.fillText('点一下 · ' + nm, cx, ly + 1);
+  ctx.restore();
+}
+
 function drawGate(gt){
+  if(gt.done) return;                 /* 已经穿过的门直接收起，切换那一刻有白闪过渡 */
   var sy = gt.y - G.camY;
   if(sy < -360 || sy > LH + 380) return;
   var cx = gt.cx, tid = THEMES[gt.tid] ? THEMES[gt.tid].id : 'sky';
   var acc = GATE_ACC[tid] || '#7FBBD6';
   var PW = 70, POSTW = 21, top = sy - 76, bot = sy + 54;
+
 
   /* 门洞内的向上气流与光点 */
   ctx.save();
@@ -1274,7 +1299,7 @@ function drawGate(gt){
   ctx.restore();
 }
 function drawGates(){
-  for(var i=0;i<G.gates.length;i++) drawGate(G.gates[i]);
+  for(var i=0;i<G.gates.length;i++){ drawGate(G.gates[i]); drawGateHint(G.gates[i]); }
 }
 
 /* 游玩区一律不许被选中/长按高亮；只有弹窗里那条链接允许长按选中 */
@@ -3485,6 +3510,24 @@ function obAt(px,py,mode){
   return null;
 }
 
+function gateAt(px,py){
+  for(var i=0;i<G.gates.length;i++){
+    var gt = G.gates[i];
+    if(gt.done) continue;
+    var sy = gt.y - G.camY;
+    if(sy < -150 || sy > LH + 150) continue;
+    if(px > gt.cx - 104 && px < gt.cx + 104 && py > sy - 96 && py < sy + 68) return gt;
+  }
+  return null;
+}
+function enterGate(gt){
+  if(!gt || gt.done) return;
+  gt.done = true;
+  applyTheme(gt.tid, 'gate');
+  spawnRing(G.balloon.x, gt.y - G.camY, 5, 60, GATE_ACC[THEMES[gt.tid] ? THEMES[gt.tid].id : 'sky'] || '#FFFFFF', 3, 0.45);
+  SND.play('power', 0.95);
+}
+
 function burst(x,y,col,n){
   for(var i=0;i<n;i++){
     G.bits.push({ x:x, y:y, vx:rnd(-140,140), vy:rnd(-160,60),
@@ -3714,6 +3757,9 @@ function onDown(e){
 
   var st = starAt(p.x, p.y);
   if(st){ collectStar(st); return; }
+
+  var gtn = gateAt(p.x, p.y);
+  if(gtn){ enterGate(gtn); return; }
 
   var pw = powerAt(p.x, p.y);
   if(pw){ collectPower(pw); return; }
@@ -4047,18 +4093,16 @@ function update(dt){
 
   if(GATE_ON && G.height > G.gateY){
     G.gateY += rnd(GATE_GAP[0], GATE_GAP[1]);
-    if(Math.random() < 0.5){
+    var gateBusy = false;
+    for(var gb=0; gb<G.gates.length; gb++){ if(!G.gates[gb].done) gateBusy = true; }
+    if(!gateBusy){
       var cands = [];
       for(var ti=0; ti<THEMES.length; ti++){ if(ti !== themeIdx) cands.push(ti); }
       addGate(cands[randi(0, cands.length-1)], G.camY - 250);
-    }
-  }
-  for(var gi=0; gi<G.gates.length; gi++){
-    var gt = G.gates[gi];
-    if(!gt.done && G.balloon.y <= gt.y){
-      gt.done = true;
-      applyTheme(gt.tid, 'gate');
-      spawnRing(G.balloon.x, gt.y - G.camY, 5, 60, GATE_ACC[THEMES[gt.tid].id] || '#FFFFFF', 3, 0.45);
+      if(!G.gateHinted){
+        G.gateHinted = true;
+        showToast('前方有换景之门 · 点一下才进入');
+      }
     }
   }
   for(var gp=G.gates.length-1; gp>=0; gp--){
@@ -4197,7 +4241,7 @@ function initScene(withTut){
   G.t = 0; G.height = 0; G.lives = G.maxLives; G.stars = 0; G.starPts = 0; G.clears = 0;
   G.combo = 0; G.comboT = 0; G.hold = 0; G.holdT = 0; G.tutOb = null;
   G.shield = 0; G.magnet = 0; G.slow = 0; G.flash = 0; G.ms = 0; G.msT = 0;
-  G.dyingT = 0; G.drag = null; G.gateY = 190; G.gates.length = 0;
+  G.dyingT = 0; G.drag = null; G.gateY = -200; G.gates.length = 0; G.gateHinted = false;
   G.chunks.length = 0; G.rings.length = 0;
   G.shake = 0; G.stop = 0; G.popT = 0;
   G.seed1 = rnd(0, 6.283);
@@ -4303,8 +4347,8 @@ function showMenu(){
   ov.innerHTML = '<div class="card">' +
     '<h1>云间气球</h1>' +
     '<div class="sub">CLOUD BALLOON</div>' +
-    '<div class="desc">气球沿固定轨迹自动上升，手指只做三件事：<br>' +
-    '<b>拖开</b>挡路的悬吊物、<b>连点</b>击碎冰块木箱、<b>点一下</b>收走星星。<br>' +
+    '<div class="desc">气球沿固定轨迹自动上升，手指只做四件事：<br>' +
+    '<b>拖开</b>挡路的悬吊物、<b>连点</b>击碎冰块木箱、<b>点一下</b>收走星星、<b>点门</b>换国家画风。<br>' +
     '前方虚线是气球要走的路，被挡住的一段会变成橙色。</div>' +
     '<div class="rows">' +
       '<div><span>最高纪录</span><span>' + Math.round(G.best) + ' m</span></div>' +
@@ -4344,7 +4388,7 @@ function kbSize(n){
 
 function aboutHTML(){
   return '<div class="msum"><span>云间气球 <b>' + VER_NAME + '</b></span></div>' +
-    '<p class="about-p">气球沿固定轨迹自动上升，手指只做三件事：拖开挡路的悬吊物、连点击碎冰块木箱、点一下收走星星。' +
+    '<p class="about-p">气球沿固定轨迹自动上升，手指只做四件事：拖开挡路的悬吊物、连点击碎冰块木箱、点一下收走星星、点一下场景之门换到对应国家的画风与配乐（不点就不换）。' +
     '原生 Canvas 2D 绘制，无框架、无构建、无外部美术素材。</p>' +
     '<div class="rows">' +
       '<div><span>开源仓库</span><span><a class="meta-link" href="' + REPO_URL +
